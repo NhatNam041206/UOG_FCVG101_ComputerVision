@@ -29,3 +29,22 @@ report/archive_*/
 Thumbs.db
 .vscode/
 .idea/
+
+# AI agent / assistant instruction files (kept locally, not part of the submission)
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+AGENTS.md
+GEMINI.md
+.gemini/
+.agents/
+.agent/
+ANTIGRAVITY_START_PROMPT.md
+.antigravity/
+.cursor/
+.cursorrules
+.windsurf/
+.windsurfrules
+.github/copilot-instructions.md
+.codex/
+.aider*
