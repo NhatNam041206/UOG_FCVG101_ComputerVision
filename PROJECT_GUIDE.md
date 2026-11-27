@@ -270,10 +270,10 @@ This is the map of the whole flow. Each row is one function.
 
 | ID | Function | Input | Output | Purpose |
 | --- | --- | --- | --- | --- |
-| 3.0 | `load_model(path)` | artifact path | model, classes | Load once, cached by the app |
-| 3.1 | `run_mode(mode, image, image2=None, params=None)` | mode name, image(s) | `ModeResult` (images, numbers, message) | Pick the right function for the user's request |
+| 3.0 | `load_model(model_path, classes_path)` | artifact paths | model, classes | Load once, cached by the app |
+| 3.1 | `run_mode(mode, image, cfg, image_2=None, params=None)` | mode name, image(s) | `ModeResult` (images, numbers, message) | Pick the right function for the user's request |
 | 3.2 | `MODES` table | – | mode → function mapping | One place that lists what the app can do |
-| 3.3 | `predict(model, classes, bgr)` | model, image | label, score, top-3 | Classify an uploaded image |
+| 3.3 | `predict(model, meta, bgr)` | model, image | label, score, top-3 | Classify an uploaded image |
 
 The `MODES` table makes the app's routing readable at a glance:
 
@@ -298,7 +298,7 @@ The notebook only calls `src/` functions and displays results. Each heading carr
 0  Setup            load_config(), set seed, check data folders
 1A Calibration      1A.1 ... 1A.6, table: baseline vs fix_k3
 1B Processing       1B.1 ... 1B.5, tables: filter PSNR, SIFT vs ORB vs RANSAC
-2  Deep learning    2.1 ... 2.8, curves, confusion matrix, small CNN vs transfer model
+2  Task 2 ladder    2.1 ... 2.4 data, 2P, 2C/2M baselines, 2D deep (2.5 ... 2.8), 2E errors, 2F fixes
 3  Assistant        run_mode() for each mode, the same calls app.py makes
 ```
 
