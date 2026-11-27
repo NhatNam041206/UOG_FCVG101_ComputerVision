@@ -383,3 +383,157 @@ def plot_method_ladder(table):
     ax.set_title("[2.9] From chance to deep learning: every method on the same test split", fontsize=10)
     ax.spines[["top", "right"]].set_visible(False)
     return fig
+
+
+# ----------------------------------------------------------------------------------------------------------- ladder
+def show_preprocessing(images, steps, titles=None):
+    """[VIS.20] Before / after for each preprocessing step, one row per example photo.
+
+    Inputs:
+        images: list of uint8 BGR photos.
+        steps:  list of (label, function) where function maps a BGR image to a BGR image (e.g. [2P.1] with its settings).
+        titles: optional row titles (class names).
+
+    Returns:
+        matplotlib.figure.Figure with columns original + one per step.
+    """
+    columns = 1 + len(steps)
+    fig, axes = plt.subplots(len(images), columns, figsize=(2.6 * columns, 2.4 * len(images)), squeeze=False,
+                             constrained_layout=True)
+    for row, image in enumerate(images):
+        shown = [("original", image)] + [(label, function(image)) for label, function in steps]
+        for col, (label, picture) in enumerate(shown):
+            axes[row, col].imshow(to_rgb(picture))
+            axes[row, col].axis("off")
+            if row == 0:
+                axes[row, col].set_title(label, fontsize=9)
+        if titles:
+            axes[row, 0].text(-0.04, 0.5, titles[row], transform=axes[row, 0].transAxes, rotation=90, va="center",
+                              ha="right", fontsize=9)
+    return fig
+
+
+def plot_confusion_pairs(pairs, title=""):
+    """[VIS.21] Bar chart of the most confused class pairs (both directions added).
+
+    Inputs:
+        pairs: DataFrame from error_analysis.rank_confusions (pair, errors).
+        title: model name.
+
+    Returns:
+        matplotlib.figure.Figure.
+    """
+    fig, ax = plt.subplots(figsize=(6, 0.5 * max(len(pairs), 1) + 1.2), constrained_layout=True)
+    if len(pairs):
+        bars = ax.barh(pairs["pair"][::-1], pairs["errors"][::-1], color="#C44E52")
+        ax.bar_label(bars, fontsize=8, padding=2)
+    ax.set_xlabel("test errors")
+    ax.set_title(f"[2E.3] Most confused class pairs - {title}", fontsize=10)
+    ax.spines[["top", "right"]].set_visible(False)
+    return fig
+
+
+def plot_cause_rates(causes, title=""):
+    """[VIS.22] Error rate of flagged vs other images for each cause.
+
+    Inputs:
+        causes: DataFrame from error_analysis.explain_errors.
+        title:  model name.
+
+    Returns:
+        matplotlib.figure.Figure; the verdict is written above each pair of bars.
+    """
+    fig, ax = plt.subplots(figsize=(7, 3.6), constrained_layout=True)
+    positions = np.arange(len(causes))
+    ax.bar(positions - 0.2, 100 * causes.error_rate_flagged, 0.4, label="flagged images", color="#C44E52")
+    ax.bar(positions + 0.2, 100 * causes.error_rate_other, 0.4, label="other images", color="#8C8C8C")
+    for x, (_, row) in zip(positions, causes.iterrows()):
+        ax.text(x, 100 * max(row.error_rate_flagged, row.error_rate_other) + 0.5,
+                f"lift {row.lift}\n{row.verdict}", ha="center", fontsize=8)
+    ax.set_xticks(positions, causes.cause)
+    ax.set_ylabel("error rate (%)")
+    ax.set_ylim(0, 100 * max(causes.error_rate_flagged.max(), causes.error_rate_other.max(), 0.01) * 1.35 + 2)
+    ax.legend(fontsize=8)
+    ax.set_title(f"[2E.4] Are mistakes linked to image quality? - {title}", fontsize=10)
+    ax.spines[["top", "right"]].set_visible(False)
+    return fig
+
+
+def show_error_gallery(table, count=12, title=""):
+    """[VIS.23] The misclassified test photos with their cause tags (most blurry / flat / cluttered flags first).
+
+    Inputs:
+        table: DataFrame from error_analysis.run_error_analysis (path, true, predicted, wrong, blurry, ...).
+        count: maximum number of photos.
+        title: model name.
+
+    Returns:
+        matplotlib.figure.Figure.
+    """
+    from src.io_utils import read_image
+
+    wrong = table[table.wrong].copy()
+    wrong["n_flags"] = wrong[["blurry", "low_contrast", "cluttered"]].sum(axis=1)
+    wrong = wrong.sort_values("n_flags", ascending=False).head(count)
+    cols = min(4, max(len(wrong), 1))
+    rows = max(math.ceil(len(wrong) / cols), 1)
+    fig, axes = plt.subplots(rows, cols, figsize=(3.2 * cols, 3.0 * rows), squeeze=False, constrained_layout=True)
+    for ax in axes.ravel():
+        ax.axis("off")
+    for ax, (_, row) in zip(axes.ravel(), wrong.iterrows()):
+        ax.imshow(to_rgb(read_image(row.path, max_side=320)))
+        tags = ", ".join(name for name in ("blurry", "low_contrast", "cluttered") if row[name]) or "no flag"
+        ax.set_title(f"true {row.true}\npred {row.predicted}\n[{tags}]", fontsize=8)
+    fig.suptitle(f"[2E] Misclassified test photos - {title}", fontsize=10)
+    return fig
+
+
+def plot_ladder_scores(table):
+    """[VIS.24] Test macro F1 of every rung of the ladder, coloured by rung.
+
+    Inputs:
+        table: DataFrame with columns rung, name, test_macro_f1.
+
+    Returns:
+        matplotlib.figure.Figure, grouped from the bottom rung up.
+    """
+    palette = {"2C classical": "#8C8C8C", "2M machine learning": "#4C72B0", "2D deep": "#DD8452"}
+    ordered = table.reset_index(drop=True)
+    fig, ax = plt.subplots(figsize=(8.5, 0.45 * len(ordered) + 1.3), constrained_layout=True)
+    bars = ax.barh(ordered["name"][::-1], ordered["test_macro_f1"][::-1],
+                   color=[palette.get(r, "#999999") for r in ordered["rung"][::-1]])
+    ax.bar_label(bars, fmt="%.3f", fontsize=8, padding=2)
+    ax.set_xlim(0, 1.08)
+    ax.set_xlabel("test macro F1")
+    ax.legend([plt.Rectangle((0, 0), 1, 1, color=c) for c in palette.values()], palette.keys(), fontsize=8,
+              loc="lower right")
+    ax.set_title("[2L] The ladder: classical -> machine learning -> deep learning", fontsize=10)
+    ax.spines[["top", "right"]].set_visible(False)
+    return fig
+
+
+def plot_fix_results(table):
+    """[VIS.25] Effect of each fix: change in test macro F1 and change in error rate on the images flagged with its cause.
+
+    Inputs:
+        table: DataFrame with columns fix, delta_macro_f1, delta_flagged_error_rate (percentage points, negative = better).
+
+    Returns:
+        matplotlib.figure.Figure; green = helped, red = hurt.
+    """
+    fig, axes = plt.subplots(1, 2, figsize=(10, 0.5 * len(table) + 1.6), sharey=True, constrained_layout=True)
+    names = list(table.fix)[::-1]
+    for ax, column, label, better_when_positive in ((axes[0], "delta_macro_f1", "change in test macro F1", True),
+                                                    (axes[1], "delta_flagged_error_rate",
+                                                     "change in error rate on flagged images (points)", False)):
+        values = list(table[column])[::-1]
+        colours = ["#55A868" if (v > 0) == better_when_positive and v != 0 else "#C44E52" if v != 0 else "#8C8C8C"
+                   for v in values]
+        bars = ax.barh(names, values, color=colours)
+        ax.bar_label(bars, fmt="%+.3f" if better_when_positive else "%+.1f", fontsize=8, padding=2)
+        ax.axvline(0, color="black", linewidth=0.8)
+        ax.set_xlabel(label)
+        ax.margins(x=0.25)
+        ax.spines[["top", "right"]].set_visible(False)
+    fig.suptitle("[2F] Fixes tried one at a time (vs the same model without the fix)", fontsize=10)
+    return fig

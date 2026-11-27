@@ -1,0 +1,6 @@
+﻿pair,a_as_b,b_as_a,errors,share_of_errors
+daisy / dandelion,28,9,37,0.223
+dandelion / sunflowers,13,12,25,0.151
+roses / tulips,15,10,25,0.151
+dandelion / tulips,3,13,16,0.096
+dandelion / roses,3,11,14,0.084

@@ -1,0 +1,4 @@
+﻿cause,column,flagged,errors_flagged,error_rate_flagged,error_rate_other,lift,p_value,verdict
+blur,blurry,137,44,0.3212,0.2968,1.08,0.593,no clear link
+low contrast,low_contrast,138,38,0.2754,0.3122,0.88,0.4543,no clear link
+background clutter,cluttered,137,41,0.2993,0.3041,0.98,1.0,no clear link

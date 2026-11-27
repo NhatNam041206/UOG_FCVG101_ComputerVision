@@ -24,7 +24,7 @@ IMAGENET_STD = (0.229, 0.224, 0.225)
 
 
 # ----------------------------------------------------------------------------------------------------------- [2.1]
-def build_manifest(raw_dir):
+def build_manifest(raw_dir, limit_per_class=None):
     """[2.1] List every image with its label (folder name), size, colour mode and readability.
 
     Purpose:  Ingestion step: one table that records the raw data before anything is changed.
@@ -33,7 +33,8 @@ def build_manifest(raw_dir):
               found here, not in the middle of training.
 
     Inputs:
-        raw_dir: Path, one sub-folder per class.
+        raw_dir:         Path, one sub-folder per class.
+        limit_per_class: keep only the first N files of each class (smoke tests); None = all.
 
     Returns:
         pandas.DataFrame columns: path, label, width, height, mode, file_kb, readable, error.
@@ -46,9 +47,8 @@ def build_manifest(raw_dir):
         raise FileNotFoundError(f"[2.1] dataset folder not found: {raw_dir}")
     rows = []
     for class_dir in sorted(p for p in raw_dir.iterdir() if p.is_dir()):
-        for path in sorted(class_dir.iterdir()):
-            if path.suffix.lower() not in IMAGE_EXTENSIONS:
-                continue
+        files = [p for p in sorted(class_dir.iterdir()) if p.suffix.lower() in IMAGE_EXTENSIONS]
+        for path in files[:limit_per_class]:
             row = {"path": str(path), "label": class_dir.name, "width": 0, "height": 0, "mode": "",
                    "file_kb": round(path.stat().st_size / 1024, 1), "readable": True, "error": ""}
             try:
@@ -219,7 +219,10 @@ class AddGaussianNoise:
         return f"AddGaussianNoise(std={self.std}, p={self.probability})"
 
 
-def make_transforms(image_size, train, augment=True):
+TARGETED_AUGMENTATIONS = ("blur", "low_contrast", "clutter")
+
+
+def make_transforms(image_size, train, augment=True, targeted=()):
     """[2.4a] Preprocessing (resize, tensor, normalise) plus train-only augmentation.
 
     Flow:     called by make_dataloaders() and inference.predict() (same eval transform)
@@ -231,17 +234,33 @@ def make_transforms(image_size, train, augment=True):
         image_size: side length in pixels.
         train:      True for the training split.
         augment:    False gives the eval transform even for train (the "no augmentation" ablation).
+        targeted:   extra augmentations aimed at error causes found in [2E] (train only, needs augment=True):
+                    "blur" (random Gaussian blur), "low_contrast" (random flat / dim look),
+                    "clutter" (stronger zoom-in crops, so the flower fills more of the view).
 
     Returns:
         torchvision transform (PIL RGB -> normalised float tensor (3, size, size)).
+
+    Raises:
+        ValueError: unknown targeted augmentation name.
     """
+    unknown = set(targeted) - set(TARGETED_AUGMENTATIONS)
+    if unknown:
+        raise ValueError(f"[2.4a] unknown targeted augmentation(s) {sorted(unknown)}, use {TARGETED_AUGMENTATIONS}")
     normalise = transforms.Normalize(IMAGENET_MEAN, IMAGENET_STD)
     if train and augment:
+        extra = []
+        if "blur" in targeted:
+            extra.append(transforms.RandomApply([transforms.GaussianBlur(kernel_size=5, sigma=(0.5, 2.0))], p=0.3))
+        if "low_contrast" in targeted:
+            extra.append(transforms.RandomApply([transforms.ColorJitter(brightness=(0.7, 1.2), contrast=(0.4, 0.8))], p=0.3))
+        crop_scale = (0.35, 1.0) if "clutter" in targeted else (0.7, 1.0)
         return transforms.Compose([
-            transforms.RandomResizedCrop(image_size, scale=(0.7, 1.0), ratio=(0.8, 1.25)),
+            transforms.RandomResizedCrop(image_size, scale=crop_scale, ratio=(0.8, 1.25)),
             transforms.RandomHorizontalFlip(),
             transforms.RandomRotation(15),
             transforms.ColorJitter(brightness=0.25, contrast=0.25, saturation=0.25, hue=0.03),
+            *extra,
             transforms.ToTensor(),
             AddGaussianNoise(std=0.03, probability=0.5),
             normalise,
@@ -261,21 +280,30 @@ def load_rgb(path):
 
 
 class ImageTableDataset(Dataset):
-    """[2.4d] Dataset over a manifest table: returns (normalised tensor, label id)."""
+    """[2.4d] Dataset over a manifest table: returns (normalised tensor, label id).
 
-    def __init__(self, table, classes, transform):
+    preprocess: optional function BGR uint8 -> BGR uint8 ([2P.R] with a recipe), applied before the transform.
+    """
+
+    def __init__(self, table, classes, transform, preprocess=None):
         self.paths = list(table.path)
         self.targets = [classes.index(label) for label in table.label]
         self.transform = transform
+        self.preprocess = preprocess
 
     def __len__(self):
         return len(self.paths)
 
     def __getitem__(self, index):
-        return self.transform(load_rgb(self.paths[index])), self.targets[index]
+        image = load_rgb(self.paths[index])
+        if self.preprocess is not None:
+            bgr = self.preprocess(np.asarray(image)[:, :, ::-1].copy())
+            image = Image.fromarray(np.ascontiguousarray(bgr[:, :, ::-1]))
+        return self.transform(image), self.targets[index]
 
 
-def make_dataloaders(splits, classes, image_size=128, batch_size=32, seed=42, augment=True, num_workers=0):
+def make_dataloaders(splits, classes, image_size=128, batch_size=32, seed=42, augment=True, num_workers=0,
+                     preprocess=None, targeted=()):
     """[2.4] Wrap each split in a Dataset and DataLoader.
 
     Flow:     called by run_task2()   previous: [2.3]   next step: [2.5] build_model / [2.6] train_model
@@ -288,6 +316,8 @@ def make_dataloaders(splits, classes, image_size=128, batch_size=32, seed=42, au
         seed:        shuffling seed.
         augment:     use the augmented train transform.
         num_workers: DataLoader worker processes (keep 0 in Windows notebooks).
+        preprocess:  optional BGR -> BGR function applied to every split before the transform ([2P.R]).
+        targeted:    targeted augmentation names for the train split (see make_transforms).
 
     Returns:
         dict {"train": DataLoader, "val": DataLoader, "test": DataLoader}
@@ -296,7 +326,7 @@ def make_dataloaders(splits, classes, image_size=128, batch_size=32, seed=42, au
     loaders = {}
     for name, table in splits.items():
         is_train = name == "train"
-        dataset = ImageTableDataset(table, classes, make_transforms(image_size, is_train, augment))
+        dataset = ImageTableDataset(table, classes, make_transforms(image_size, is_train, augment, targeted), preprocess)
         loaders[name] = DataLoader(dataset, batch_size=batch_size, shuffle=is_train, generator=generator,
                                    num_workers=num_workers, persistent_workers=num_workers > 0,
                                    pin_memory=torch.cuda.is_available())

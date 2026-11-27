@@ -1,0 +1,8 @@
+﻿rung,name,features,chosen_params,val_macro_f1,test_accuracy,test_macro_f1,fit_seconds
+2C classical,5-nearest neighbour,hand-crafted,{'k': 5},0.4027,0.4343,0.3805,0.12
+2M machine learning,logistic regression,hand-crafted,{'C': 0.01},0.6441,0.6332,0.6283,1.72
+2M machine learning,SVM (RBF kernel),hand-crafted,{'C': 10.0},0.6905,0.6752,0.672,7.78
+2M machine learning,random forest,hand-crafted,{'max_features': 'sqrt'},0.7218,0.6971,0.6907,2.92
+2M machine learning,SVM + bag of SIFT words,SIFT visual words,{'C': 10.0},0.5414,0.5347,0.5293,1.03
+2D deep,cnn_aug,small_cnn on cuda,{'seed': 42},0.7451,0.7664,0.7639,540.2
+2D deep,mobilenet_transfer,mobilenet_v3 on cuda,{'seed': 42},0.9505,0.9416,0.941,496.3

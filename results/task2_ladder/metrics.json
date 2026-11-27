@@ -1,0 +1,194 @@
+{
+  "smoke": false,
+  "device": "cuda",
+  "classes": [
+    "daisy",
+    "dandelion",
+    "roses",
+    "sunflowers",
+    "tulips"
+  ],
+  "images": {
+    "train": 2554,
+    "val": 547,
+    "test": 548
+  },
+  "recipe": {
+    "denoise": {
+      "kind": "median",
+      "ksize": 3
+    },
+    "resize": {
+      "short_side": 128
+    }
+  },
+  "summary": [
+    {
+      "rung": "2C classical",
+      "name": "5-nearest neighbour",
+      "features": "hand-crafted",
+      "chosen_params": "{'k': 5}",
+      "val_macro_f1": 0.4027,
+      "test_accuracy": 0.4343,
+      "test_macro_f1": 0.3805,
+      "fit_seconds": 0.12
+    },
+    {
+      "rung": "2M machine learning",
+      "name": "logistic regression",
+      "features": "hand-crafted",
+      "chosen_params": "{'C': 0.01}",
+      "val_macro_f1": 0.6441,
+      "test_accuracy": 0.6332,
+      "test_macro_f1": 0.6283,
+      "fit_seconds": 1.72
+    },
+    {
+      "rung": "2M machine learning",
+      "name": "SVM (RBF kernel)",
+      "features": "hand-crafted",
+      "chosen_params": "{'C': 10.0}",
+      "val_macro_f1": 0.6905,
+      "test_accuracy": 0.6752,
+      "test_macro_f1": 0.672,
+      "fit_seconds": 7.78
+    },
+    {
+      "rung": "2M machine learning",
+      "name": "random forest",
+      "features": "hand-crafted",
+      "chosen_params": "{'max_features': 'sqrt'}",
+      "val_macro_f1": 0.7218,
+      "test_accuracy": 0.6971,
+      "test_macro_f1": 0.6907,
+      "fit_seconds": 2.92
+    },
+    {
+      "rung": "2M machine learning",
+      "name": "SVM + bag of SIFT words",
+      "features": "SIFT visual words",
+      "chosen_params": "{'C': 10.0}",
+      "val_macro_f1": 0.5414,
+      "test_accuracy": 0.5347,
+      "test_macro_f1": 0.5293,
+      "fit_seconds": 1.03
+    },
+    {
+      "rung": "2D deep",
+      "name": "cnn_aug",
+      "features": "small_cnn on cuda",
+      "chosen_params": "{'seed': 42}",
+      "val_macro_f1": 0.7451,
+      "test_accuracy": 0.7664,
+      "test_macro_f1": 0.7639,
+      "fit_seconds": 540.2
+    },
+    {
+      "rung": "2D deep",
+      "name": "mobilenet_transfer",
+      "features": "mobilenet_v3 on cuda",
+      "chosen_params": "{'seed': 42}",
+      "val_macro_f1": 0.9505,
+      "test_accuracy": 0.9416,
+      "test_macro_f1": 0.941,
+      "fit_seconds": 496.3
+    }
+  ],
+  "error_findings": {
+    "random forest": [
+      "random forest: 166 of 548 test images wrong (30.3 %).",
+      "Most confused pair: daisy / dandelion (37 errors, 22 % of all errors).",
+      "blur: error rate 32.1 % when flagged vs 29.7 % otherwise (lift 1.08, p = 0.593) -> no clear link.",
+      "low contrast: error rate 27.5 % when flagged vs 31.2 % otherwise (lift 0.88, p = 0.4543) -> no clear link.",
+      "background clutter: error rate 29.9 % when flagged vs 30.4 % otherwise (lift 0.98, p = 1.0) -> no clear link."
+    ],
+    "mobilenet_transfer": [
+      "mobilenet_transfer: 32 of 548 test images wrong (5.8 %).",
+      "Most confused pair: roses / tulips (11 errors, 34 % of all errors).",
+      "blur: error rate 6.6 % when flagged vs 5.6 % otherwise (lift 1.17, p = 0.676) -> no clear link.",
+      "low contrast: error rate 5.1 % when flagged vs 6.1 % otherwise (lift 0.83, p = 0.8341) -> no clear link.",
+      "background clutter: error rate 7.3 % when flagged vs 5.3 % otherwise (lift 1.36, p = 0.4034) -> no clear link."
+    ]
+  },
+  "fixes": [
+    {
+      "fix": "no fix",
+      "cause": "any",
+      "macro_f1": 0.9434,
+      "macro_f1_std": 0.0035,
+      "flagged_error_rate": 5.8824,
+      "seeds": 3,
+      "verdict": "reference",
+      "delta_macro_f1": 0.0,
+      "delta_flagged_error_rate": 0.0,
+      "svm_macro_f1": 0.672,
+      "svm_delta_macro_f1": 0.0
+    },
+    {
+      "fix": "clahe",
+      "cause": "low_contrast",
+      "macro_f1": 0.941,
+      "macro_f1_std": 0.0059,
+      "flagged_error_rate": 5.5556,
+      "seeds": 3,
+      "verdict": "no clear effect",
+      "delta_macro_f1": -0.0025,
+      "delta_flagged_error_rate": 0.4831,
+      "svm_macro_f1": 0.6833,
+      "svm_delta_macro_f1": 0.0113
+    },
+    {
+      "fix": "sharpen",
+      "cause": "blur",
+      "macro_f1": 0.9376,
+      "macro_f1_std": 0.0084,
+      "flagged_error_rate": 5.5961,
+      "seeds": 3,
+      "verdict": "no clear effect",
+      "delta_macro_f1": -0.0058,
+      "delta_flagged_error_rate": -0.2433,
+      "svm_macro_f1": 0.6805,
+      "svm_delta_macro_f1": 0.0085
+    },
+    {
+      "fix": "centre_crop",
+      "cause": "clutter",
+      "macro_f1": 0.9437,
+      "macro_f1_std": 0.0052,
+      "flagged_error_rate": 6.0827,
+      "seeds": 3,
+      "verdict": "no clear effect",
+      "delta_macro_f1": 0.0003,
+      "delta_flagged_error_rate": -0.9732,
+      "svm_macro_f1": 0.6824,
+      "svm_delta_macro_f1": 0.0104
+    },
+    {
+      "fix": "targeted_aug",
+      "cause": "any",
+      "macro_f1": 0.938,
+      "macro_f1_std": 0.0054,
+      "flagged_error_rate": 5.8824,
+      "seeds": 3,
+      "verdict": "no clear effect",
+      "delta_macro_f1": -0.0054,
+      "delta_flagged_error_rate": 0.0,
+      "svm_macro_f1": NaN,
+      "svm_delta_macro_f1": NaN
+    },
+    {
+      "fix": "combined",
+      "cause": "any",
+      "macro_f1": 0.9452,
+      "macro_f1_std": 0.0037,
+      "flagged_error_rate": 5.5728,
+      "seeds": 3,
+      "verdict": "no clear effect",
+      "delta_macro_f1": 0.0018,
+      "delta_flagged_error_rate": -0.3096,
+      "svm_macro_f1": 0.6713,
+      "svm_delta_macro_f1": -0.0007
+    }
+  ],
+  "note": "cause flags are heuristics; deltas smaller than max(0.01, reference seed std) are 'no clear effect'"
+}

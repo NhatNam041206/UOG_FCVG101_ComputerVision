@@ -89,3 +89,54 @@ task2:
     - {name: mobilenet_transfer, model_name: mobilenet_v3, image_size: 160, augment: true, epochs: 8,
        freeze_epochs: 2, learning_rate: 0.001, fine_tune_lr: 0.0003,
        tune: {fine_tune_lr: [0.001, 0.0003, 0.0001]}}
+
+# ----------------------------------------------------------------------------------------------------------- ladder
+# Task 2 ladder: preprocessing -> classical -> ML -> deep (GPU) -> error analysis -> fixes. Run: python -m src.ladder [--smoke]
+task2_ladder:
+  out_dir: task2_ladder              # under paths.results
+  recipe:                            # [2P] preprocessing every rung sees (generic cleanup only; targeted fixes come in [2F])
+    denoise: {kind: median, ksize: 3}
+    resize: {short_side: 128}        # classical/ML rungs; the deep rung resizes in its own transform
+  show_examples: 3                   # photos per class-row in the before/after figure
+  smoke:                             # --smoke: prove every stage runs, numbers mean nothing
+    out_dir: task2_ladder_smoke
+    per_class: 12                    # images read per class
+    image_size: 64
+    batch_size: 8
+    epochs: 1
+    freeze_epochs: 0
+    vocab_size: 16
+    max_features: 60
+    seeds: [42]
+  classical:
+    k: 5                             # [2C.2] neighbours
+    edge_low: 80                     # [2C.1] Canny thresholds
+    edge_high: 160
+    ring_fraction: 0.25              # border ring width, share of the side
+    n_jobs: -1                       # CPU processes for feature extraction
+  ml:
+    models: [logreg, svm, rf]        # [2M.1]
+    bovw: {detector: sift, vocab_size: 200, max_features: 300, image_size: 160}   # [2M.2]
+  deep:
+    experiments: [cnn_aug, mobilenet_transfer]     # names from task2.experiments, trained on the GPU when available
+  error:                             # [2E]
+    blur_percentile: 25              # flag the blurriest quarter
+    contrast_percentile: 25          # flag the flattest quarter
+    clutter_percentile: 75           # flag the busiest-background quarter
+    ring_fraction: 0.25
+    edge_low: 80
+    edge_high: 160
+    top_pairs: 5
+    grid_images: 12
+    lift_threshold: 1.25             # "linked" needs lift >= this, >= min_errors errors in the flagged group, p < 0.10
+    min_errors: 3
+  fixes:                             # [2F] each is retrained alone, then all together
+    model: mobilenet_transfer        # experiment from task2.experiments that is retrained for every fix
+    seeds: [42, 7, 21]               # repeats; fewer = faster but noisier
+    combine: true
+    ml_fixes: true                   # also re-score the best classical SVM with each preprocessing fix
+    list:
+      - {name: clahe,        cause: low_contrast, preprocess: {clahe: {clip_limit: 2.0, tile_grid: 8}}}
+      - {name: sharpen,      cause: blur,         preprocess: {sharpen: {amount: 1.0, sigma: 1.5}}}
+      - {name: centre_crop,  cause: clutter,      preprocess: {centre_crop: {fraction: 0.8}}}
+      - {name: targeted_aug, cause: any,          targeted_aug: [blur, low_contrast, clutter]}
