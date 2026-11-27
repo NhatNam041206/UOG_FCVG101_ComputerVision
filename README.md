@@ -33,6 +33,7 @@ because that is where the Task 3 app runs.
 | Task 2 (data pipeline + models) | `python -c "from src.config import load_config; from src.train import run_task2; run_task2(load_config())"` (downloads the flowers dataset to `data/raw/` on first run; about 55 min on a 4-core CPU, 10–15 min on a Colab GPU) |
 | Notebook (report figures) | open `notebooks/FCVG101_Coursework.ipynb` (stored without outputs; the rendered run is `exports/FCVG101_Coursework.html`) |
 | App | `streamlit run app.py` |
+| Task 2 ladder (preprocessing, classical + ML baselines, deep, error analysis, fixes) | `python -m src.ladder` (full run: use Colab with a GPU, see notebook section 2L); `python -m src.ladder --smoke` = 12 images per class, 1 epoch, about 1 minute, proves every stage runs. Output in `results/task2_ladder/` (smoke: `task2_ladder_smoke/`); section 2 results and `artifacts/model.pth` are not touched. Plan: `TASK2_LADDER_PLAN.md` |
 | Visual demo of every step (calibration by webcam, 1B controls, Task 2 results, live prediction) | `streamlit run demo_app.py` |
 | Report (.docx) | `python report/build_report.py` (writes `report/FCVG101_Coursework_Report.docx`; `--with-code` adds the source appendix; needs pandoc) |
 

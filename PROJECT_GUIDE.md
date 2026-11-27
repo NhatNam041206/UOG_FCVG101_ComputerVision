@@ -76,6 +76,10 @@ FCVG101-Coursework/
     baselines.py              [2]    classical baselines (hand-crafted / frozen ImageNet features)
     explain.py                [2]    Grad-CAM, deletion test, embedding analysis
     assistant.py              [3]    MODES table, run_mode()
+    preprocess.py             [2P]   denoise / CLAHE / sharpen / crop / resize recipe (Task 1B tools)
+    classical.py              [2C][2M] hand-made features, k-NN, ML baselines, SIFT bag of visual words
+    error_analysis.py         [2E]   image quality measures, cause tags, confusion pairs, error-vs-cause tables
+    ladder.py                 [2L]   run_ladder(): 2P -> 2C -> 2M -> 2D -> 2E -> 2F; CLI python -m src.ladder [--smoke]
     visualize.py              [VIS]  all plotting (figures for notebook and app)
   notebooks/
     FCVG101_Coursework.ipynb  one section per task, calls runners, shows figures
@@ -244,6 +248,23 @@ This is the map of the whole flow. Each row is one function.
 | 2.7b | `benchmark_model(model, image_size)` | trained model | params, MB, latency, throughput | Size/speed criteria for choosing the model |
 | 2.8 | `save_model(model, classes, path)` | model, class names | `model.pth`, `classes.json` | Hand the model to Task 3 |
 | 2.R | `run_task2(cfg)` | config | `Task2Report` + files | Run 2.1–2.8 in order |
+
+### Task 2 ladder – preprocessing, baselines, errors, fixes (`src/ladder.py`, plan: `TASK2_LADDER_PLAN.md`)
+
+| ID | Function | Input | Output | Purpose |
+| --- | --- | --- | --- | --- |
+| 2P.1–2P.5 | `denoise_image`, `equalise_contrast`, `sharpen_image`, `crop_centre`, `resize_keep_aspect` | BGR image + step settings | BGR image | One Task 1B tool each |
+| 2P.R | `preprocess_image(bgr, recipe, skip)` | image, recipe dict | BGR image | Apply the recipe steps in a fixed order |
+| 2C.1 | `extract_classical_features` / `build_feature_matrix` | image(s), recipe | (2279,) / (N, 2279) | Colour + HOG + LBP + Canny edge densities |
+| 2C.2 | `fit_classical_baseline` | feature matrices | `RungResult` | k-NN, the floor |
+| 2M.1 | `fit_ml_baselines` | feature matrices | list of `RungResult` | LogReg / SVM / random forest on the same features |
+| 2M.2–2M.3 | `extract_local_descriptors`, `build_bovw_vocabulary`, `bovw_histogram`, `fit_bovw_baseline` | images | `RungResult` | SIFT/ORB bag of visual words + SVM |
+| 2D.1 / 2D.R | `train_experiment` / `run_deep_stage` | experiment, splits, recipe, targeted augmentation | `RungResult` | Small CNN and MobileNetV3, GPU auto-detected |
+| 2E.1–2E.4 | `measure_image_quality`, `tag_causes`, `rank_confusions`, `explain_errors` | test photos + predictions | tables | Which classes and which kinds of photo fail |
+| 2E.R | `run_error_analysis` | model predictions | `ErrorReport` + CSVs + figures | One model's error report |
+| 2F.1–2F.2 | `build_fix_recipe`, `run_fix_experiment` | fix definition | scores overall and on the flagged photos | Retrain one fix, all seeds |
+| 2F.R | `run_fixes` | fix list from config | DataFrame | Each fix alone, then combined, vs the same model without it |
+| 2L.R | `run_ladder(cfg, smoke, log)` | config | `LadderReport` + `results/task2_ladder/` | Run everything; `smoke=True` = tiny subset, 1 epoch |
 
 ### Task 3 – Assistant (`src/assistant.py`, `src/inference.py`, rubric 3.1, 3.2)
 
