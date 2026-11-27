@@ -8,7 +8,7 @@
 
 <p class="author"><mark>[Your full name]</mark><br/>Student ID: <mark>[Student ID]</mark><br/>FCVG101 Introduction to Computer Vision, Coursework (60 % of the module)<br/>Submitted <mark>[dd/mm/yyyy]</mark></p>
 
-<p class="links">Code and data repository: <a href="https://github.com/NhatNam041206/UOG_FCVG101_ComputerVision">https://github.com/NhatNam041206/UOG_FCVG101_ComputerVision</a><br/>Trained model (MobileNetV3, 16.2 MB): <mark>[Shared link to the model weights and class list]</mark><br/>Demonstration video (optional): <mark>[Link, if recorded]</mark></p>
+<p class="links">Code and data repository: <a href="https://github.com/NhatNam041206/UOG_FCVG101_ComputerVision">https://github.com/NhatNam041206/UOG_FCVG101_ComputerVision</a><br/>Trained model (MobileNetV3, 16.2 MB): <code>artifacts/model.pth</code> in the repository<br/>Demonstration video (optional): <mark>[Link, if recorded]</mark></p>
 
 <p class="note">Highlighted text marks a placeholder to complete before submission.</p>
 
@@ -909,8 +909,6 @@ that the task is known and that every required input is present; otherwise it re
 valid request is looked up in a single task table that associates each task name with exactly one engine function.
 Because all capabilities are registered in one place, adding a task requires one new table entry.
 
-<mark>[If the final version also interprets typed requests (for example "show me the edges" or "what flower is this?"), describe the keyword-matching rule here.]</mark>
-
 ![Figure 6.1: UML activity diagram of request routing. Guards on the decision node name the six tasks; a merge node collects the engine results before the uniform response is returned.](diagrams/uml_routing.svg){width=100%}
 
 Three routing strategies were considered. A chain of conditional statements spreads the routing logic across the code
@@ -925,16 +923,14 @@ Every task returns the same structure: one or more captioned images, a small tab
 Because the structure is uniform, the interface can display any task without special cases. Table 6.1 lists the
 engine and outputs of each task.
 
-<mark>[Check this table against the final assistant and correct any row that differs.]</mark>
-
 | Task | Engine | Images returned | Metrics returned |
 | --- | --- | --- | --- |
 | Undistort image | Calibration (saved camera parameters) | before / after | focal lengths, principal point, distortion, RMS error |
-| Denoise | Classical: box, Gaussian and median filters | noisy input and three results | PSNR per filter |
-| Frequency analysis | Classical: FFT filtering | spectrum, mask, low-pass and high-pass results | cut-off radius |
+| Denoise | Classical: box, Gaussian and median filters | noisy input and three results | PSNR and MSE per filter |
+| Frequency analysis | Classical: FFT filtering | input, spectrum, mask and filtered result | filter type, mask profile, cut-off radius |
 | Edge detection | Classical: Sobel and Canny | gradient magnitude, edge map | thresholds, fraction of edge pixels |
 | Match two images | Classical: features, ratio test, RANSAC | both images with match lines | keypoints, matches, inliers |
-| Identify flower | Trained classifier | input image (optionally with Grad-CAM) | class, confidence, top three |
+| Identify flower | Trained classifier | input image with the predicted class | class, score, top three |
 
 : Table 6.1: Engine, images and metrics returned for each task.
 
@@ -952,9 +948,20 @@ whereas a full web framework such as Flask or Django would require considerably 
 minimum viable product. Because the page contains no image-processing code, the notebook calls the same assistant,
 and the figures in this report and the application are produced by the same functions.
 
-<mark>[Insert one screenshot per task from the running application (undistort, denoise, frequency analysis, edges, matching, flower identification), saved as compressed JPEG to keep the PDF under 5 MB.]</mark>
+Figure 6.2 shows the running application. The task is chosen in the selector at the top, its parameters (kernel
+size, noise level, detector, ratio threshold and so on) appear in a side panel with the values of the configuration
+file as defaults, and the image comes from a file or from the webcam. A collapsible panel at the bottom runs the
+camera calibration of Chapter 3 from uploaded photographs or a live capture. In the three examples, a rose from the
+test split is identified as a rose with a score of 0.81 (tulips follow with 0.12); ORB finds 509 ratio-test matches
+between the two bridge views, 499 of them (98 %) RANSAC inliers; and after Gaussian noise of standard deviation 20
+(22.2 dB) the Gaussian filter restores the PSNR to 31.2 dB, ahead of the box (30.5 dB) and median (30.1 dB) filters.
 
-<mark>[Add two or three example results from your own runs, for example "identify flower on a rose image: rose, score 0.93".]</mark>
+![Figure 6.2: The assistant running in the browser: (a) identify flower, (b) match two images, (c) denoise. Each task returns captioned images, a message and a metrics table.](figures/3_app_screens.jpg){width=100%}
+
+The numbers agree with Chapters 4 and 5, because the application calls the same functions. Invalid requests are
+handled as designed: choosing the matching task with one image displays a request for the second image, and an unknown
+task name is rejected with the list of valid tasks. The automated tests run every task through the same entry point
+on sample images.
 
 # 7. Software engineering and reproducibility
 
@@ -991,12 +998,14 @@ documentation, so that the history of each change can be traced.
 | Location | Contents |
 | --- | --- |
 | `src/` | Implementation of all engines: calibration, filtering, frequency analysis, edges, features, data pipeline, models, training, evaluation, baselines, explanations, inference and the assistant |
-| `app.py` | Streamlit user interface |
+| `app.py` | Streamlit user interface of the assistant (Task 3) |
+| `demo_app.py`, `demo/` | Step-by-step demonstration of every task |
 | `configs/config.yaml` | All paths and parameters |
 | `notebooks/` | Notebook that runs each task and reproduces the figures of this report |
 | `tests/` | Unit tests for each task |
 | `tools/task1a/` | Guided capture and undistortion tools used for the calibration images |
 | `results/` | Figures, tables and metrics written by each run |
+| `report/`, `exports/` | Source and build script of this report; HTML export of the executed notebook |
 | `artifacts/` | Camera parameters, trained model weights and class lists |
 
 : Table 8.1: Organisation of the code repository.
@@ -1016,9 +1025,8 @@ in Chapter 5 can be reproduced.
 
 ## 8.3 Trained model and reproduction
 
-The selected MobileNetV3 weights (16.2 MB) and the ordered class list are distributed through
-<mark>[shared link to the model weights and class list]</mark>; placing them in the `artifacts/` directory allows the
-assistant to run without retraining. Retraining all models takes about 55 minutes on a four-core laptop CPU, or 10 to
+The selected MobileNetV3 weights (16.2 MB) and the ordered class list are included in the repository under
+`artifacts/` (`model.pth` and `classes.json`), so the assistant runs without retraining. Retraining all models takes about 55 minutes on a four-core laptop CPU, or 10 to
 15 minutes on a Colab GPU, where the notebook unpacks the project, runs every task and saves the results.
 
 # 9. Limitations and future work
