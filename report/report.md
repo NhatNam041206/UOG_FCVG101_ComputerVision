@@ -49,7 +49,8 @@ Table 1.1.
 | Camera calibration | 13 of 13 views accepted; RMS re-projection error 0.097 px |
 | Denoising | Gaussian filter best for additive Gaussian noise (31.0 dB PSNR); median filter best for impulse noise (31.9 dB) |
 | Feature matching | 501 ratio-test matches between two views of the same bridge, 97 % RANSAC inliers; at most 9 matches for an unrelated pair |
-| Flower recognition | Test accuracy 94.5 %, macro F1 0.945, 18 ms per image on a laptop CPU |
+| Flower recognition | Test accuracy 94.5 %, macro F1 0.945, 18 ms per image on a laptop CPU; the same split gives 0.38 for a non-learning baseline, 0.69 for the best classical model and 0.92 for frozen ImageNet features |
+| Image-processing fixes | CLAHE, sharpening, centre crop and targeted augmentation change macro F1 by less than 0.01; none is a clear gain |
 | Assistant | Six tasks reachable from one interface; invalid requests return an explanatory message |
 
 : Table 1.2: Summary of the principal results.
@@ -103,8 +104,8 @@ implemented first and then compared with an alternative, so that the choice rest
 | Evaluate filters on synthetically corrupted images | Visual judgement on naturally noisy images | A known clean reference makes PSNR an objective measure | 4.2 |
 | Ratio test followed by RANSAC | Accept every nearest-neighbour match | Removes ambiguous and geometrically inconsistent matches | 4.5 |
 | De-duplicate before splitting | Split the raw class folders | Prevents near-identical images in both training and test sets | 5.2 |
-| Transfer learning with MobileNetV3 | Larger backbones (ResNet-50, VGG-16); training from scratch only | Highest accuracy per millisecond on a CPU; from-scratch training scored 17 points lower | 5.3 |
-| Select on validation, report on test | Select the model with the best test score | Selecting on the test set biases the reported accuracy upwards | 5.5 |
+| Transfer learning with MobileNetV3 | Larger backbones (ResNet-50, VGG-16); training from scratch only | Highest accuracy per millisecond on a CPU; from-scratch training scored 17 points lower | 5.5 |
+| Select on validation, report on test | Select the model with the best test score | Selecting on the test set biases the reported accuracy upwards | 5.6 |
 | Table-driven assistant with a uniform response | Conditional chains; a language model that infers intent | Deterministic, testable, explains errors, and extensible by one table entry | 6.2 |
 
 : Table 2.1: Principal design decisions.
@@ -513,7 +514,7 @@ every related pair and rejects every unrelated pair in these experiments.
 
 # 5. Flower recognition (Task 2)
 
-## 5.1 Task and dataset
+## 5.1 Task, dataset and method ladder
 
 The deep-learning task is five-class image classification: given a photograph, predict whether it shows a daisy,
 dandelion, rose, sunflower or tulip. Recognising the crop is the first step of most inspection tasks on a flower
@@ -531,9 +532,28 @@ licence. It was chosen for the following reasons:
   alongside accuracy.
 - It is freely downloadable, which makes the experiments reproducible.
 
-## 5.2 Data pipeline
+Instead of training one network and reporting its score, the study climbs a ladder of methods on a single split. Each
+rung answers a question that the previous one raises (Table 5.1). Rung 2P prepares the images with the tools of
+Task 1B. Rung 2C gives the score of a model that does not learn. Rung 2M asks whether the features or the classifier
+limit that score. Rung 2D asks what learning the features adds. Rung 2E finds which photographs still fail and why,
+and rung 2F changes the images, not only the training settings, to see whether those failures can be repaired. All
+rungs share the same 2,554 / 547 / 548 split, so every score in this chapter is directly comparable.
 
-The pipeline converts the raw download into training data (Figure 5.1, steps 1 to 5; Table 5.1). Two ordering
+| Rung | Question | Built from | Section |
+| --- | --- | --- | --- |
+| Data pipeline | Can the photographs be trusted? | Inventory, cleaning, stratified split, loaders | 5.2 |
+| 2P Pre-processing | Can cleaner input help? | Median and Gaussian filters, CLAHE, unsharp mask, crop, resize (Task 1B) | 5.3 |
+| 2C Classical baseline | What does a model that does not learn score? | Colour, HOG, LBP and edge-density features with k-NN | 5.4 |
+| 2M Machine-learning baselines | Is it the features or the classifier? | Same features with logistic regression, SVM, random forest; SIFT bag of visual words | 5.4 |
+| 2D Deep learning | What does learning the features add? | Compact CNN and fine-tuned MobileNetV3 | 5.5 to 5.7 |
+| 2E Error analysis | Which photographs fail, and why? | Confusions, image-quality measures, Grad-CAM, calibration | 5.8 |
+| 2F Fixes | Can the failures be repaired by changing the images? | CLAHE, sharpening, centre crop, targeted augmentation | 5.9 |
+
+: Table 5.1: The rungs of the Task 2 ladder.
+
+## 5.2 Data pipeline (steps 2.1 to 2.4)
+
+The pipeline converts the raw download into training data (Figure 5.1, steps 1 to 5; Table 5.2). Two ordering
 constraints matter. Cleaning precedes splitting, so that near-duplicates cannot appear in both the training and the
 test sets and inflate the score. Augmentation is applied to training images only, so that validation and test
 images remain an unbiased sample.
@@ -548,7 +568,7 @@ images remain an unbiased sample.
 | 4. Split | Stratified random split into training (70 %), validation (15 %) and test (15 %) sets | 2,554 / 547 / 548 images |
 | 5. Pre-process | Resize and normalise every image; augment training images with random crops, horizontal flips, small rotations, colour jitter and slight noise | Same pre-processing reused by the assistant |
 
-: Table 5.1: Steps of the data pipeline.
+: Table 5.2: Steps of the data pipeline.
 
 **Near-duplicate detection.** Each image is reduced to $9 \times 8$ grey pixels, and each pixel is compared with its
 right-hand neighbour, giving a 64-bit difference hash $b \in \{0, 1\}^{64}$. Resizing or re-compressing an image
@@ -576,7 +596,66 @@ natural orientation.
 
 ![Figure 5.4: One training image under random augmentation.](figures/2_aug.jpg){width=80%}
 
-## 5.3 Models
+## 5.3 Pre-processing with the Task 1B tools (rung 2P)
+
+Pre-processing reuses the functions written for Task 1B (Table 5.3). Every rung receives the same generic clean-up: a
+3 × 3 median filter, which removes isolated bright or dark pixels (Section 4.2), and a resize that keeps the aspect
+ratio. The other three operations are not applied by default. They are kept for rung 2F, which uses each one only
+after the error analysis has shown which photographs could profit from it. Figure 5.5 shows each step alone on one
+photograph per class.
+
+| Step | Operation | Setting used |
+| --- | --- | --- |
+| Denoise | Median or Gaussian filter from Task 1B | Median, 3 × 3 (default for every rung) |
+| Contrast | CLAHE on the lightness channel of the Lab colour space | Clip limit 2.0, 8 × 8 tiles |
+| Sharpen | Unsharp mask, built on the Gaussian filter | Amount 1.0, σ = 1.5 |
+| Crop | Keep the central part of the photograph | Central 80 % |
+| Resize | Short side set to a fixed length, aspect ratio kept | 128 px for the classical rungs |
+
+: Table 5.3: Pre-processing operations built from Task 1B tools.
+
+![Figure 5.5: One photograph per class under each pre-processing step: original, median filter, CLAHE, sharpening and centre crop.](figures/2_preproc.jpg){width=62%}
+
+## 5.4 Classical and machine-learning baselines (rungs 2C and 2M)
+
+**Hand-made features.** Each photograph is described by about 2,300 numbers that combine four ideas from Task 1: an
+HSV colour histogram (which colours are present), a histogram of oriented gradients (which edge directions appear
+where), a histogram of local binary patterns (fine texture) and the density of Canny edges (Section 4.4). Rung 2C
+classifies with the five nearest neighbours. This method stores the training photographs and learns nothing, so its
+score is the floor that a learning method has to beat. Rung 2M keeps the features and replaces the classifier by
+logistic regression, an SVM with an RBF kernel and a random forest, with the settings chosen on the validation set.
+
+**Bag of visual words.** A second kind of feature is built from SIFT keypoints (Section 4.5). The descriptors of the
+training photographs are grouped into 200 clusters, and each photograph is described by how often its keypoints fall
+in each cluster. An SVM classifies these histograms. Table 5.4 gives the results.
+
+| Rung | Method | Input | Test macro F1 |
+| --- | --- | --- | --- |
+| Chance | Majority class | none | 0.08 |
+| Chance | Random guess by class share | none | 0.17 |
+| 2C | 5-nearest neighbour | hand-made features | 0.38 |
+| 2M | Logistic regression | hand-made features | 0.63 |
+| 2M | SVM (RBF kernel) | hand-made features | 0.67 |
+| 2M | Random forest | hand-made features | 0.69 |
+| 2M | SVM | SIFT bag of visual words | 0.53 |
+| 2M | Logistic regression | frozen ImageNet MobileNetV3 features | 0.92 |
+
+: Table 5.4: Test macro F1 of the baselines on the common split (548 test images). The chance rows and the ImageNet row come from an earlier baseline run whose hand-made features were colour, HOG and LBP only.
+
+![Figure 5.6: Test macro F1 along the ladder, from the non-learning floor to the fine-tuned network.](figures/2_ladder.png){width=80%}
+
+Three observations follow. First, learning a decision rule on the same features raises macro F1 from 0.38 to 0.69,
+so the classifier matters. Second, the features matter more. Local keypoints reach only 0.53, because SIFT ignores
+colour and colour is the main cue for flowers. A permutation test agrees: when one feature family is shuffled across
+the validation images, macro F1 falls by 0.39 for colour, 0.15 for texture and 0.05 for shape, so the classical model
+is mostly a colour detector. Third, features learned on ImageNet and left unchanged reach 0.92 with a linear
+classifier and no training on flowers. The earlier run with colour, HOG and LBP features gave 0.70 for the random
+forest; the difference from 0.69 comes from the edge-density feature and the median filter of the ladder run, not
+from a change of method.
+
+## 5.5 Deep models (rung 2D)
+
+Rung 2D asks what learning the features adds. A compact network trained from scratch is compared with a pre-trained network that is fine-tuned, both on the GPU when one is available. Quality is only one criterion: the assistant of Task 3 runs on a laptop CPU, so size and CPU latency are reported as well.
 
 **Convolutional networks.** A convolutional layer applies a bank of learned kernels using the operation of Equation
 4.1, with weights learned from data instead of designed by hand. Each convolution is followed by batch
@@ -606,7 +685,7 @@ which for $k = 3$ and typical channel counts is about one eighth to one ninth. W
 MobileNetV3 is about 6 times smaller than ResNet-50 and 30 times smaller than VGG-16, and its architecture was found
 by automated search for mobile devices. These properties suit an assistant that runs on a laptop without a GPU.
 
-## 5.4 Training procedure
+## 5.6 Training and evaluation protocol
 
 **Loss function.** Training minimises the cross-entropy between a target distribution $q$ and the predicted
 distribution $p$. With label smoothing $\varepsilon = 0.1$ over $C = 5$ classes, the target for an image of class $y$ is
@@ -637,7 +716,7 @@ and the full network is then fine-tuned for six epochs.
 **Early stopping and hyperparameter selection.** The compact CNN was trained for 15 epochs and MobileNetV3 for 8
 (2 + 6). After each epoch the validation macro F1 was computed and the best weights were kept, which prevents
 over-fitting without fixing the number of epochs in advance. The learning rate was selected by short trial runs on
-the validation set (Table 5.2). Other settings were an input size of $112 \times 112$ for the compact CNN and
+the validation set (Table 5.5). Other settings were an input size of $112 \times 112$ for the compact CNN and
 $160 \times 160$ for MobileNetV3, and a batch size of 32.
 
 | Model | Learning rate → validation macro F1 | Selected |
@@ -645,9 +724,7 @@ $160 \times 160$ for MobileNetV3, and a batch size of 32.
 | Compact CNN | 0.003 → 0.681; **0.001 → 0.696**; 0.0003 → 0.690 | 0.001 |
 | MobileNetV3 (fine-tuning) | **0.001 → 0.951**; 0.0003 → 0.944; 0.0001 → 0.928 | 0.001 |
 
-: Table 5.2: Learning-rate search on the validation set.
-
-## 5.5 Evaluation protocol
+: Table 5.5: Learning-rate search on the validation set.
 
 Accuracy is the fraction of test images classified correctly. For one class, with $TP$ the correctly recognised
 images of that class, $FP$ the images of other classes assigned to it, and $FN$ the images of that class that were
@@ -661,7 +738,7 @@ shows which classes are confused, which is what guides further improvement. Mode
 measured because the assistant runs on a laptop. The model was selected on validation macro F1, and the test set was
 used only to report the final figures.
 
-## 5.6 Results
+## 5.7 Deep-learning results
 
 | Model | Test accuracy | Test macro F1 | Errors (of 548) | Size | CPU latency |
 | --- | --- | --- | --- | --- | --- |
@@ -669,12 +746,12 @@ used only to report the final figures.
 | Compact CNN, with augmentation | 76.8 % | 0.766 | 127 | 1.5 MB | 2.7 ms |
 | **MobileNetV3, transfer learning** | **94.5 %** | **0.945** | **30** | 16.2 MB | 18.0 ms |
 
-: Table 5.3: Test-set comparison of the three candidate models.
+: Table 5.6: Test-set comparison of the three candidate models.
 
 MobileNetV3 obtained the highest validation macro F1 (0.953) and was therefore selected. On the test set it makes
 four times fewer errors than the baseline and still classifies an image in about 18 ms, which is adequate for an
 interactive application. It is saved with the ordered list of class names so that the assistant can load it directly.
-Per-class results are given in Table 5.4.
+Per-class results are given in Table 5.7.
 
 | Class | Precision | Recall | F1 |
 | --- | --- | --- | --- |
@@ -684,15 +761,15 @@ Per-class results are given in Table 5.4.
 | Sunflower | 0.952 | 0.962 | 0.957 |
 | Tulip | 0.910 | 0.933 | 0.921 |
 
-: Table 5.4: Per-class test results of the selected MobileNetV3 model.
+: Table 5.7: Per-class test results of the selected MobileNetV3 model.
 
-![Figure 5.5: Learning curves of the selected model. The validation score rises steadily and stays close to the training score.](figures/2_hist_mnet.jpg){width=80%}
+![Figure 5.7: Learning curves of the selected model. The validation score rises steadily and stays close to the training score.](figures/2_hist_mnet.jpg){width=80%}
 
 <div class="figpair">
 
 ![](figures/2_conf_mnet.jpg){width=45%} ![](figures/2_conf_cnn.jpg){width=45%}
 
-<p class="caption">Figure 5.6: Test confusion matrices of MobileNetV3 (left) and the compact CNN (right); correct predictions lie on the diagonal.</p>
+<p class="caption">Figure 5.8: Test confusion matrices of MobileNetV3 (left) and the compact CNN (right); correct predictions lie on the diagonal.</p>
 
 </div>
 
@@ -707,33 +784,51 @@ Per-class results are given in Table 5.4.
   frequently photographed at close range. The remaining errors mostly involve yellow centres or petals (daisy,
   sunflower, dandelion).
 
-![Figure 5.7: Examples of test images misclassified by the selected model.](figures/2_miscls.jpg){width=82%}
+![Figure 5.9: Examples of test images misclassified by the selected model.](figures/2_miscls.jpg){width=82%}
 
-## 5.7 Comparison with non-deep baselines
+## 5.8 Error analysis (rung 2E)
 
-To establish whether deep learning is necessary, simpler classifiers were trained on exactly the same split (Table
-5.5).
+Two models are examined: the random forest, the best machine-learning rung, and MobileNetV3. The error analysis uses
+the MobileNetV3 trained again by the ladder runner with the same settings (test macro F1 0.941, 32 errors of 548).
+The saved model of Section 5.7 makes 30 errors, and its most frequent confusion is the same.
 
-| Method | Input representation | Test macro F1 |
+**Which classes are confused.** The random forest misclassifies 166 of the 548 test photographs (30.3 %), most often
+daisy and dandelion, flowers that share a yellow centre and a green background. MobileNetV3 misclassifies 32 (5.8 %),
+mostly roses and tulips (Table 5.8). Both are cup-shaped and often red or pink. The classical model fails on a
+confusion that depends on shape and surroundings, the deep model on one that depends on fine detail.
+
+| Model | Most confused pair | Errors | Share of all errors |
+| --- | --- | --- | --- |
+| Random forest | daisy / dandelion | 37 | 22 % |
+| Random forest | dandelion / sunflower | 25 | 15 % |
+| Random forest | rose / tulip | 25 | 15 % |
+| MobileNetV3 | rose / tulip | 11 | 34 % |
+| MobileNetV3 | dandelion / sunflower | 4 | 13 % |
+| MobileNetV3 | sunflower / tulip | 4 | 13 % |
+
+: Table 5.8: The three most confused class pairs of each model on the test set.
+
+**Is image quality linked to the errors?** Every test photograph receives three measurements: sharpness (the variance
+of the Laplacian), contrast (the range between the 5th and 95th percentile of grey levels) and background clutter (the
+density of Canny edges in a border ring). The worst quarter of each measure is flagged. The lift is the error rate of
+the flagged photographs divided by that of the others. A cause counts as linked only if the lift is at least 1.25, at
+least three errors occur among the flagged photographs and a Fisher test gives p below 0.10. No cause is linked for
+either model (Table 5.9). The largest lift is 1.36 for clutter with MobileNetV3, from 10 errors among 137 flagged
+photographs and p = 0.40. The tags are heuristics from simple image statistics: they show which photographs fail more
+often, not why.
+
+| Cause (flagged photographs) | Random forest: lift (p) | MobileNetV3: lift (p) |
 | --- | --- | --- |
-| Majority-class predictor | none | 0.08 |
-| Best classical classifier (random forest) | hand-crafted colour, shape and texture descriptors | 0.70 |
-| Linear classifier on frozen ImageNet features | MobileNetV3 features without adaptation | 0.92 |
-| **Fine-tuned MobileNetV3 (selected)** | features adapted to flowers | **0.945** |
+| Blur (137) | 1.08 (0.59) | 1.17 (0.68) |
+| Low contrast (138) | 0.88 (0.45) | 0.83 (0.83) |
+| Background clutter (137) | 0.98 (1.00) | 1.36 (0.40) |
 
-: Table 5.5: Comparison with non-deep and partially deep baselines.
-
-An ablation of the hand-crafted descriptors shows that the classical classifier depends mainly on colour: removing
-the colour features costs 0.39 in macro F1, texture 0.15 and shape 0.05. This dependence explains its confusion
-between flowers of similar colour. Learned features are substantially better, and adapting them to the flower
-domain adds about two further points.
-
-## 5.8 Interpretability and confidence
+: Table 5.9: Lift of the error rate on flagged photographs. None reaches the threshold of 1.25 with p < 0.10.
 
 A high test score does not show that the model relies on the right evidence. A model that attends to the background
 may perform well on this dataset and fail in the field, so the following checks address reliability.
 
-**Grad-CAM.** Let $A^k$ be the $k$-th feature map of the last convolutional layer and $y^c$ the score of the
+**What the deep models look at (Grad-CAM).** Let $A^k$ be the $k$-th feature map of the last convolutional layer and $y^c$ the score of the
 predicted class. The importance of each map is the spatially averaged gradient, and the heat map is the positive part
 of the weighted sum:
 
@@ -741,7 +836,7 @@ $$\alpha_k^c = \frac{1}{Z}\sum_{x, y}\frac{\partial y^c}{\partial A^k_{x,y}}, \q
 
 where $Z$ is the number of spatial positions. The ReLU retains only evidence in favour of class $c$; the map is
 up-sampled to the image size and overlaid. For MobileNetV3 the heat maps concentrate on the flowers, whereas the
-compact CNNs often attend to sky or grass, which explains several of their errors (Figure 5.8).
+compact CNNs often attend to sky or grass, which explains several of their errors (Figure 5.10).
 
 **Deletion test.** If a heat map is faithful, removing its most salient pixels first should reduce the class
 confidence faster than removing random pixels, giving a smaller area under the deletion curve. For MobileNetV3 the
@@ -757,10 +852,45 @@ A value of zero means that predictions made with 80 % confidence are correct 80 
 under-confident (ECE about 0.09), a known effect of label smoothing. The assistant therefore presents the confidence
 as a score and not as an exact probability.
 
-![Figure 5.8: Grad-CAM heat maps for each model; red marks evidence for the predicted class.](figures/2_gradcam.jpg){width=60%}
+![Figure 5.10: Grad-CAM heat maps for each model; red marks evidence for the predicted class.](figures/2_gradcam.jpg){width=60%}
 
-The trained model has been evaluated with accuracy, macro F1 and confusion matrices, and saved for use by the
-assistant. This satisfies requirement (c).
+**Embedding separation.** In the space of the hand-made features, only 33 % of the photographs have neighbours
+of the same class (chance is 20 %). With frozen ImageNet features the figure is 87 %, and with the
+fine-tuned MobileNetV3 it is 95 %. The ranking agrees with the test scores, so the gain comes from a better
+representation and not from a favourable test split.
+
+
+## 5.9 Image-processing fixes (rung 2F)
+
+Rung 2F tests whether repairing the images helps, one cause at a time. Each fix is retrained alone with MobileNetV3
+and three random seeds, and then all fixes are applied together. The reference is the same model without any fix. A
+fix would count as helpful only if its mean macro F1 gain exceeded the larger of 0.01 and the seed-to-seed spread of
+the reference. CLAHE targets low contrast, sharpening targets blur, centre cropping targets clutter, and targeted
+augmentation adds blur, low-contrast and clutter variants to the training photographs. For comparison, the SVM on the
+hand-made features is scored again after each pre-processing fix.
+
+| Fix | Targets | MobileNetV3 macro F1 | Change | Change in error rate of flagged photographs (points) | Change of SVM macro F1 |
+| --- | --- | --- | --- | --- | --- |
+| No fix (reference) | none | 0.943 ± 0.004 | 0 | 0 | 0 |
+| CLAHE | low contrast | 0.941 ± 0.006 | −0.002 | +0.5 | +0.011 |
+| Sharpen | blur | 0.938 ± 0.008 | −0.006 | −0.2 | +0.009 |
+| Centre crop | clutter | 0.944 ± 0.005 | +0.000 | −1.0 | +0.010 |
+| Targeted augmentation | all three | 0.938 ± 0.005 | −0.005 | 0.0 | not applicable |
+| All fixes combined | all three | 0.945 ± 0.004 | +0.002 | −0.3 | −0.001 |
+
+: Table 5.10: Effect of each fix on the test set, mean ± standard deviation over three seeds. The reference error rate on flagged photographs is 5.9 %.
+
+![Figure 5.11: Change in test macro F1 (left) and in the error rate on the flagged photographs (right) for each fix.](figures/2_fixes.png){width=90%}
+
+No fix is a clear gain. Every change in macro F1 lies within about one seed-to-seed standard deviation of the reference,
+and the best result, all fixes combined at 0.945, equals the score of the saved model. This agrees with the error
+analysis: if blur, low contrast and clutter are not linked to the errors, repairing them cannot be expected to remove
+many. MobileNetV3 is already robust to these defects after pre-training and augmentation. The classical SVM, which
+sees the pixels only through fixed features, gains about 0.01 from CLAHE, sharpening and centre cropping, but it
+stays at 0.67 to 0.68, far below the deep model, and the combined recipe gives it nothing. The remaining errors are
+confusions between similar classes, so more varied data, not better pre-processing, is the more promising direction.
+The test set holds 548 photographs, so differences of a few thousandths are within the noise.
+
 
 # 6. The inspection assistant (Task 3)
 
